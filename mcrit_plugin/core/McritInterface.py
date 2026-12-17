@@ -42,6 +42,20 @@ def _matchesSample(job, sample_id):
     return False
 
 
+# a session's live queries keep each answer for a revisit; without a limit a long session only grows
+FUNCTION_MATCH_CACHE_SIZE = 256
+BLOCK_MATCH_CACHE_SIZE = 16384
+
+
+def _evictOldest(cache, size, keep=()):
+    """Drop the entries stored longest ago beyond size; the keys in keep count as just stored."""
+    for key in keep:
+        if key in cache:
+            cache[key] = cache.pop(key)
+    while len(cache) > max(size, len(keep)):
+        del cache[next(iter(cache))]
+
+
 class McritInterface(object):
     def __init__(self, parent, backend):
         if Disassembler is None:
@@ -71,7 +85,8 @@ class McritInterface(object):
 
     def _buildClient(self, connection_settings):
         server, timeout, api_token, username = connection_settings
-        client = McritClient(server)
+        # the client appends "/<endpoint>", which a trailing slash would turn into "//<endpoint>"
+        client = McritClient(server.rstrip("/") if isinstance(server, str) else server)
         # setTimeout maps 0 to no limit; skipping it would keep the client's 10 s connect timeout
         client.setTimeout(timeout)
         if api_token:
@@ -82,13 +97,13 @@ class McritInterface(object):
         # a connection check started before this client answers for nothing any more
         self._check_id += 1
         # requests already running keep the client they started with; set before the generation
-        # moves, as _pinConnection reads the two without the lock
+        # moves, as pinConnection reads the two without the lock
         self.mcrit_client = client
         if not same_server(server, self._mcrit_server):
             self._server_generation += 1
         self._mcrit_server = server
 
-    def _pinConnection(self):
+    def pinConnection(self):
         """The client a request works with and the server generation that tells whether its answer
         still belongs to the session. Read in this order, a switch in between can only make an
         answer from the new server look stale, never one from the old server look current."""
@@ -160,6 +175,11 @@ class McritInterface(object):
         """McritClient answers None for HTTP 4xx/5xx, so anything raised here is transport or payload."""
         if isinstance(exc, requests.exceptions.Timeout):
             return "request timed out"
+        # both are ConnectionErrors, but the server is there
+        if isinstance(exc, requests.exceptions.SSLError):
+            return "TLS error: %s" % exc
+        if isinstance(exc, requests.exceptions.ProxyError):
+            return "proxy error: %s" % exc
         if isinstance(exc, requests.exceptions.ConnectionError):
             return "server unreachable"
         if isinstance(exc, requests.exceptions.RequestException):
@@ -191,7 +211,11 @@ class McritInterface(object):
     def convertToSmda(self):
         self.parent.local_widget.updateActivityInfo("Converting to SMDA report...")
         report = self.backend.export_smda_report()
-        self.parent.local_widget.updateActivityInfo("Conversion to SMDA finished.")
+        self.parent.local_widget.updateActivityInfo(
+            "Conversion to SMDA finished."
+            if report is not None
+            else "Conversion to SMDA was cancelled."
+        )
         return report
 
     def convertToSmdaUsingSmda(self):
@@ -273,7 +297,7 @@ class McritInterface(object):
 
     def querySampleSha256(self, sha256):
         self.parent.local_widget.updateActivityInfo("Querying for SHA256")
-        client, generation = self._pinConnection()
+        client, generation = self.pinConnection()
         try:
             sample_by_sha256 = client.getSampleBySha256(sha256)
             with self._storing(generation) as current:
@@ -295,7 +319,7 @@ class McritInterface(object):
         self.parent.local_widget.updateActivityInfo(
             "Sending SMDA report to server %s" % self.server
         )
-        client, generation = self._pinConnection()
+        client, generation = self.pinConnection()
         try:
             sample_entry, job_id = client.addReport(report) or (None, None)
             with self._storing(generation) as current:
@@ -323,7 +347,7 @@ class McritInterface(object):
         """Fetch all jobs regarding Matches, optionally filter to a sample_id"""
         if sample_id is not None:
             self.parent.local_widget.updateActivityInfo(
-                "Querying jobs for sample with id: %d" % self.parent.remote_sample_id
+                "Querying jobs for sample with id: %d" % sample_id
             )
         else:
             self.parent.local_widget.updateActivityInfo("Querying jobs.")
@@ -350,7 +374,7 @@ class McritInterface(object):
 
     def requestMatchingJob(self, sample_id, force_update=False):
         self.parent.local_widget.updateActivityInfo(
-            "Tasking matching job for sample with id: %d" % self.parent.remote_sample_id
+            "Tasking matching job for sample with id: %d" % sample_id
         )
         try:
             job_id = self.mcrit_client.requestMatchesForSample(
@@ -371,7 +395,7 @@ class McritInterface(object):
 
     def getMatchingJobById(self, job_id):
         self.parent.local_widget.updateActivityInfo("Querying result for job with id: %s" % job_id)
-        client, generation = self._pinConnection()
+        client, generation = self.pinConnection()
         try:
             matching_result = client.getResultForJob(job_id)
             matching_report = MatchingResult.fromDict(matching_result) if matching_result else None
@@ -406,7 +430,7 @@ class McritInterface(object):
 
     def queryAllFamilyEntries(self):
         self.parent.local_widget.updateActivityInfo("Querying for FamilyEntries")
-        client, generation = self._pinConnection()
+        client, generation = self.pinConnection()
         try:
             family_entries = client.getFamilies()
             # None is a failed request; an empty dict is a server without families
@@ -430,11 +454,15 @@ class McritInterface(object):
             if not functions:
                 return None
             smda_function = functions[0]
-            client, generation = self._pinConnection()
+            client, generation = self.pinConnection()
             if smda_function.offset not in self.parent.function_matches:
                 match_report_dict = client.getMatchesForSmdaFunction(
                     smda_report, exclude_self_matches=False
                 )
+                if match_report_dict is None:
+                    self.parent.local_widget.updateActivityInfo(
+                        "Function query failed: the server rejected the request."
+                    )
                 with self._storing(generation) as current:
                     if not current:
                         return None
@@ -442,6 +470,7 @@ class McritInterface(object):
                         self.parent.function_matches.update(
                             {smda_function.offset: match_report_dict}
                         )
+                        _evictOldest(self.parent.function_matches, FUNCTION_MATCH_CACHE_SIZE)
                 if match_report_dict:
                     match_report = MatchingResult.fromDict(match_report_dict)
                     matched_function_ids = [
@@ -469,7 +498,7 @@ class McritInterface(object):
     def queryFunctionEntriesById(self, function_ids, with_label_only=False, connection=None):
         """The entries by id, or None when the request raised or the server changed meanwhile;
         McritClient answers {} both when none qualify and when the server rejects the request."""
-        client, generation = connection or self._pinConnection()
+        client, generation = connection or self.pinConnection()
         try:
             function_entries = client.getFunctionsByIds(
                 function_ids, with_label_only=with_label_only
@@ -492,7 +521,7 @@ class McritInterface(object):
 
     def queryAllSampleEntries(self):
         self.parent.local_widget.updateActivityInfo("Querying for SampleEntries")
-        client, generation = self._pinConnection()
+        client, generation = self.pinConnection()
         try:
             sample_entries = client.getSamples()
             with self._storing(generation) as current:
@@ -513,7 +542,7 @@ class McritInterface(object):
         """(function entry with its CFG, its SmdaFunction, its sample entry), or None after reporting
         why; touches no widget, so it can run off the UI thread. The sample entry comes from the
         downloaded sample list when that has it."""
-        client, generation = self._pinConnection()
+        client, generation = self.pinConnection()
         try:
             function_entry = client.getFunctionById(function_id, with_xcfg=True)
             if function_entry is None:
@@ -546,15 +575,18 @@ class McritInterface(object):
     def getMatchesForPicBlockHash(self, picblockhash, connection=None):
         """The matches, or None when the request failed or the server changed meanwhile; the
         widgets keep None out of the session's cache."""
-        client, generation = connection or self._pinConnection()
+        client, generation = connection or self.pinConnection()
         try:
             matches = client.getMatchesForPicBlockHash(picblockhash)
             return None if self._isStale(generation) else matches
         except Exception as exc:
             self._reportFailure("getMatchesForPicBlockHash", exc)
 
-    def storeBlockMatches(self, found, connection):
-        """Caches block matches looked up through connection, unless the server changed since."""
+    def storeBlockMatches(self, found, connection, shown=()):
+        """Caches block matches looked up through connection, unless the server changed since.
+        shown holds the hashes of the function about to be shown, which the cache's limit must
+        not drop: a block without a cache entry reads as one without matches."""
         with self._storing(connection[1]) as current:
             if current:
                 self.parent.blockhash_matches.update(found)
+                _evictOldest(self.parent.blockhash_matches, BLOCK_MATCH_CACHE_SIZE, keep=shown)
