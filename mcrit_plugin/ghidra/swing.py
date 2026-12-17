@@ -49,6 +49,19 @@ class ActionListener:
             traceback.print_exc()
 
 
+@JImplements("java.util.function.Consumer", deferred=True)
+class Consumer:
+    def __init__(self, func):
+        self._func = func
+
+    @JOverride
+    def accept(self, value):
+        try:
+            self._func(value)
+        except Exception:
+            traceback.print_exc()
+
+
 @JImplements("javax.swing.event.ChangeListener", deferred=True)
 class ChangeListener:
     def __init__(self, func):
@@ -188,14 +201,15 @@ def invoke_and_wait(func):
     return result
 
 
-def launch_background_task(title, func):
-    """Run func(monitor) as a Ghidra task with a non-modal progress dialog; returns at once."""
+def launch_background_task(title, func, can_cancel=False):
+    """Run func(monitor) as a Ghidra task with a non-modal progress dialog; returns at once. With
+    can_cancel the dialog has a Cancel button, which func reads from monitor.isCancelled()."""
     from ghidra.util.task import TaskBuilder
 
     (
         TaskBuilder.withRunnable(PyMonitoredRunnable(func))
         .setTitle(title)
-        .setCanCancel(False)
+        .setCanCancel(can_cancel)
         .setHasProgress(False)
         .launchNonModal()
     )

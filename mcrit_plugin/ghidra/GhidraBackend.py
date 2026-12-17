@@ -8,11 +8,12 @@ Ghidra background task so the status bar shows it.
 import hashlib
 import os
 import threading
+import time
 import traceback
 from contextlib import contextmanager
 
 from mcrit_plugin.core.Backend import Backend
-from mcrit_plugin.core.ScoreColorProvider import ThemeRole
+from mcrit_plugin.core.ScoreColorProvider import ThemeRole, tint_over
 from mcrit_plugin.ghidra import swing
 from mcrit_plugin.ghidra.GhidraSmdaInterface import (
     GhidraSmdaInterface,
@@ -21,10 +22,9 @@ from mcrit_plugin.ghidra.GhidraSmdaInterface import (
 )
 
 TITLE = "MCRIT"
-# dark themes get the role colors as tints over the table background, as Binary Ninja does
-TINT_STRENGTH = 0.4
 # a remote CFG with more blocks than this is not worth laying out as a graph
 MAX_GRAPH_BLOCKS = 2000
+ANALYSIS_POLL_SECONDS = 0.2
 # below the selection (100) and search highlight (50) markers, so both stay visible over a tint
 MARKER_PRIORITY = 40
 
@@ -256,15 +256,34 @@ class GhidraBackend(Backend):
         backend = self
 
         def run(monitor):
-            monitor.setMessage(title)
             try:
-                result = work()
+                # reports must reflect finished analysis, as in Binary Ninja's run_background
+                analyzed = backend._wait_for_analysis(monitor, title)
+                if backend.closed:
+                    return
+                # work() has no place to stop at
+                monitor.setCancelEnabled(False)
+                monitor.setMessage(title)
+                # a cancelled wait ends like work that came back without a result
+                result = work() if analyzed else None
             except Exception:
                 backend._report_failure(title)
                 return
             backend._on_ui_thread(lambda: on_done(result))
 
-        swing.launch_background_task(title, run)
+        swing.launch_background_task(title, run, can_cancel=True)
+
+    def _wait_for_analysis(self, monitor, title):
+        from ghidra.app.plugin.core.analysis import AutoAnalysisManager
+
+        manager = AutoAnalysisManager.getAnalysisManager(self.program)
+        if manager.isAnalyzing():
+            monitor.setMessage(f"{title} (waiting for analysis)")
+        while not self.closed and manager.isAnalyzing():
+            if monitor.isCancelled():
+                return False
+            time.sleep(ANALYSIS_POLL_SECONDS)
+        return True
 
     def run_request(self, title, work, on_done):
         if self.tool is None:
@@ -333,7 +352,7 @@ class GhidraBackend(Backend):
             return background
         if role == ThemeRole.CURRENT:
             return swing.selection_background()
-        return tuple(int(b + TINT_STRENGTH * (t - b)) for t, b in zip(default, background))
+        return tint_over(default, background)
 
     def show_local_match_coloring(self, smda_function, coloring):
         markers = self._service("ghidra.app.services.MarkerService")
