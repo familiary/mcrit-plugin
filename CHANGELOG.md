@@ -34,7 +34,8 @@ Ninja or Ghidra applies to that plugin only.
   that arrives from the previous server after a switch is dropped, and a converted sample is
   looked up on the new server. Server URLs that differ only by a trailing slash are the same
   server. A server forced by `config_override.json` is not checked when the other fields are
-  saved, and if saving fails partway, the settings saved before the failure are used.
+  saved, and if saving fails partway, the settings saved before the failure are used; a new server
+  among them that waits for a reopen is named in the warning.
 - A failed connection check while the server is still the default `http://127.0.0.1:8000/` points
   at the Settings button (Ghidra: Edit > Tool Options > MCRIT).
 - IDA: opening a matched function's graph, or a block match's function, tints the matched basic

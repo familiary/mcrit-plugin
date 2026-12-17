@@ -188,9 +188,15 @@ class MainWidget(QMainWindow):
                 try:
                     self.cc.backend.save_settings(dialog.changedValues())
                 except Exception as exc:
-                    self.cc.backend.show_warning("Saving the MCRIT settings failed: %s" % exc)
                     # the keys written before the failure are in the store all the same
-                    self._reloadSettings(recheck=True)
+                    waiting_server = self._reloadSettings(recheck=True)
+                    message = "Saving the MCRIT settings failed: %s" % exc
+                    if waiting_server is not None:
+                        self._reportedWaitingServer = waiting_server
+                        message += " The new server was saved before that. " + (
+                            self._waitingServerNote(waiting_server)
+                        )
+                    self.cc.backend.show_warning(message)
                     return
                 self._reportWaitingServer(self._reloadSettings(recheck=True), always=True)
             return
@@ -236,9 +242,14 @@ class MainWidget(QMainWindow):
             return
         self._reportedWaitingServer = waiting_server
         self.cc.backend.show_warning(
-            "The new settings are saved. MCRIT keeps using %s for the results it already has; "
-            "%s to switch to %s."
-            % (self.parent.mcrit_interface.server, self.cc.backend.reopen_hint, waiting_server)
+            "The new settings are saved. " + self._waitingServerNote(waiting_server)
+        )
+
+    def _waitingServerNote(self, waiting_server):
+        return "MCRIT keeps using %s for the results it already has; %s to switch to %s." % (
+            self.parent.mcrit_interface.server,
+            self.cc.backend.reopen_hint,
+            waiting_server,
         )
 
     def getLocalSmdaReport(self):
