@@ -304,7 +304,7 @@ class BlockMatchWidget(QMainWindow):
             return
         interface = self.parent.mcrit_interface
         # one connection for every lookup and the cache write, so a server switch drops them all
-        connection = interface._pinConnection()
+        connection = interface.pinConnection()
         failed = threading.Event()
 
         def lookup(block_hash):
