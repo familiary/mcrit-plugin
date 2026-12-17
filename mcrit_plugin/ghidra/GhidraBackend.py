@@ -269,17 +269,20 @@ class GhidraBackend(Backend):
         def run(monitor):
             try:
                 # reports must reflect finished analysis, as in Binary Ninja's run_background
-                backend._wait_for_analysis(monitor, title)
+                analyzed = backend._wait_for_analysis(monitor, title)
                 if backend.closed:
                     return
+                # work() has no place to stop at
+                monitor.setCancelEnabled(False)
                 monitor.setMessage(title)
-                result = work()
+                # a cancelled wait ends like work that came back without a result
+                result = work() if analyzed else None
             except Exception:
                 backend._report_failure(title)
                 return
             backend._on_ui_thread(lambda: on_done(result))
 
-        swing.launch_background_task(title, run)
+        swing.launch_background_task(title, run, can_cancel=True)
 
     def _wait_for_analysis(self, monitor, title):
         from ghidra.app.plugin.core.analysis import AutoAnalysisManager
@@ -288,7 +291,10 @@ class GhidraBackend(Backend):
         if manager.isAnalyzing():
             monitor.setMessage(f"{title} (waiting for analysis)")
         while not self.closed and manager.isAnalyzing():
+            if monitor.isCancelled():
+                return False
             time.sleep(ANALYSIS_POLL_SECONDS)
+        return True
 
     def run_request(self, title, work, on_done):
         if self.tool is None:
