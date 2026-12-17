@@ -97,13 +97,13 @@ class McritInterface(object):
         # a connection check started before this client answers for nothing any more
         self._check_id += 1
         # requests already running keep the client they started with; set before the generation
-        # moves, as _pinConnection reads the two without the lock
+        # moves, as pinConnection reads the two without the lock
         self.mcrit_client = client
         if not same_server(server, self._mcrit_server):
             self._server_generation += 1
         self._mcrit_server = server
 
-    def _pinConnection(self):
+    def pinConnection(self):
         """The client a request works with and the server generation that tells whether its answer
         still belongs to the session. Read in this order, a switch in between can only make an
         answer from the new server look stale, never one from the old server look current."""
@@ -297,7 +297,7 @@ class McritInterface(object):
 
     def querySampleSha256(self, sha256):
         self.parent.local_widget.updateActivityInfo("Querying for SHA256")
-        client, generation = self._pinConnection()
+        client, generation = self.pinConnection()
         try:
             sample_by_sha256 = client.getSampleBySha256(sha256)
             with self._storing(generation) as current:
@@ -319,7 +319,7 @@ class McritInterface(object):
         self.parent.local_widget.updateActivityInfo(
             "Sending SMDA report to server %s" % self.server
         )
-        client, generation = self._pinConnection()
+        client, generation = self.pinConnection()
         try:
             sample_entry, job_id = client.addReport(report) or (None, None)
             with self._storing(generation) as current:
@@ -395,7 +395,7 @@ class McritInterface(object):
 
     def getMatchingJobById(self, job_id):
         self.parent.local_widget.updateActivityInfo("Querying result for job with id: %s" % job_id)
-        client, generation = self._pinConnection()
+        client, generation = self.pinConnection()
         try:
             matching_result = client.getResultForJob(job_id)
             matching_report = MatchingResult.fromDict(matching_result) if matching_result else None
@@ -430,7 +430,7 @@ class McritInterface(object):
 
     def queryAllFamilyEntries(self):
         self.parent.local_widget.updateActivityInfo("Querying for FamilyEntries")
-        client, generation = self._pinConnection()
+        client, generation = self.pinConnection()
         try:
             family_entries = client.getFamilies()
             # None is a failed request; an empty dict is a server without families
@@ -454,7 +454,7 @@ class McritInterface(object):
             if not functions:
                 return None
             smda_function = functions[0]
-            client, generation = self._pinConnection()
+            client, generation = self.pinConnection()
             if smda_function.offset not in self.parent.function_matches:
                 match_report_dict = client.getMatchesForSmdaFunction(
                     smda_report, exclude_self_matches=False
@@ -498,7 +498,7 @@ class McritInterface(object):
     def queryFunctionEntriesById(self, function_ids, with_label_only=False, connection=None):
         """The entries by id, or None when the request raised or the server changed meanwhile;
         McritClient answers {} both when none qualify and when the server rejects the request."""
-        client, generation = connection or self._pinConnection()
+        client, generation = connection or self.pinConnection()
         try:
             function_entries = client.getFunctionsByIds(
                 function_ids, with_label_only=with_label_only
@@ -521,7 +521,7 @@ class McritInterface(object):
 
     def queryAllSampleEntries(self):
         self.parent.local_widget.updateActivityInfo("Querying for SampleEntries")
-        client, generation = self._pinConnection()
+        client, generation = self.pinConnection()
         try:
             sample_entries = client.getSamples()
             with self._storing(generation) as current:
@@ -542,7 +542,7 @@ class McritInterface(object):
         """(function entry with its CFG, its SmdaFunction, its sample entry), or None after reporting
         why; touches no widget, so it can run off the UI thread. The sample entry comes from the
         downloaded sample list when that has it."""
-        client, generation = self._pinConnection()
+        client, generation = self.pinConnection()
         try:
             function_entry = client.getFunctionById(function_id, with_xcfg=True)
             if function_entry is None:
@@ -575,7 +575,7 @@ class McritInterface(object):
     def getMatchesForPicBlockHash(self, picblockhash, connection=None):
         """The matches, or None when the request failed or the server changed meanwhile; the
         widgets keep None out of the session's cache."""
-        client, generation = connection or self._pinConnection()
+        client, generation = connection or self.pinConnection()
         try:
             matches = client.getMatchesForPicBlockHash(picblockhash)
             return None if self._isStale(generation) else matches

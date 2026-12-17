@@ -101,7 +101,7 @@ def test_block_lookups_that_failed_are_not_shown_as_blocks_without_matches(monke
     session = _session(_report())
     session.family_infos = None
     session.mcrit_interface = SimpleNamespace(
-        _pinConnection=lambda: (None, 0),
+        pinConnection=lambda: (None, 0),
         getMatchesForPicBlockHash=lambda block_hash, connection: None,
         storeBlockMatches=lambda found, connection, shown=(): None,
     )

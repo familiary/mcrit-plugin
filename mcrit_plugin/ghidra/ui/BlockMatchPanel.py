@@ -253,7 +253,7 @@ class BlockMatchPanel:
         if not missing:
             return
         interface = self.parent.mcrit_interface
-        connection = interface._pinConnection()
+        connection = interface.pinConnection()
         failed = threading.Event()
 
         def lookup(block_hash):
