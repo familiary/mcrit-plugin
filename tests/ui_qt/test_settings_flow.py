@@ -155,6 +155,7 @@ def _main_widget(opened, waiting_server=None):
         "_onSettingsButtonClicked",
         "_onSettingsClosed",
         "_reportWaitingServer",
+        "_waitingServerNote",
         "_reloadSettings",
         "_onSampleLookedUpAgain",
         "_lookUpConvertedSample",
@@ -240,10 +241,27 @@ def test_a_failed_save_warns_and_picks_up_what_was_saved_before_it_failed(app):
 
     widget._onSettingsButtonClicked()
 
-    # only the failure: no "the new settings are saved" warning after it
+    # one warning: the failure, and that the server saved before it waits for a reopen
     backend.show_warning.assert_called_once()
-    assert "mcrit-ida is not installed" in backend.show_warning.call_args.args[0]
+    message = backend.show_warning.call_args.args[0]
+    assert "mcrit-ida is not installed" in message
+    assert "The new settings are saved" not in message
+    assert "reopen MCRIT to switch to https://x/" in message
     interface.reloadSettings.assert_called_once_with(recheck=True)
+
+
+def test_a_failed_save_with_no_server_waiting_only_reports_the_failure(app):
+    widget, backend, _interface = _main_widget(opened=None)
+    backend.save_settings.side_effect = RuntimeError("mcrit-ida is not installed")
+    widget.ConnectionSettingsDialog = lambda parent, config: SimpleNamespace(
+        exec_=lambda: True, changedValues=lambda: {"mcritweb_username": "x"}
+    )
+
+    widget._onSettingsButtonClicked()
+
+    backend.show_warning.assert_called_once_with(
+        "Saving the MCRIT settings failed: mcrit-ida is not installed"
+    )
 
 
 @pytest.mark.parametrize("found", [True, False])

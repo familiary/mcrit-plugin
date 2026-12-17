@@ -188,9 +188,15 @@ class MainWidget(QMainWindow):
                 try:
                     self.cc.backend.save_settings(dialog.changedValues())
                 except Exception as exc:
-                    self.cc.backend.show_warning("Saving the MCRIT settings failed: %s" % exc)
                     # the keys written before the failure are in the store all the same
-                    self._reloadSettings(recheck=True)
+                    waiting_server = self._reloadSettings(recheck=True)
+                    message = "Saving the MCRIT settings failed: %s" % exc
+                    if waiting_server is not None:
+                        self._reportedWaitingServer = waiting_server
+                        message += " The new server was saved before that. " + (
+                            self._waitingServerNote(waiting_server)
+                        )
+                    self.cc.backend.show_warning(message)
                     return
                 self._reportWaitingServer(self._reloadSettings(recheck=True), always=True)
             return
@@ -236,9 +242,14 @@ class MainWidget(QMainWindow):
             return
         self._reportedWaitingServer = waiting_server
         self.cc.backend.show_warning(
-            "The new settings are saved. MCRIT keeps using %s for the results it already has; "
-            "%s to switch to %s."
-            % (self.parent.mcrit_interface.server, self.cc.backend.reopen_hint, waiting_server)
+            "The new settings are saved. " + self._waitingServerNote(waiting_server)
+        )
+
+    def _waitingServerNote(self, waiting_server):
+        return "MCRIT keeps using %s for the results it already has; %s to switch to %s." % (
+            self.parent.mcrit_interface.server,
+            self.cc.backend.reopen_hint,
+            waiting_server,
         )
 
     def getLocalSmdaReport(self):
@@ -399,8 +410,13 @@ class MainWidget(QMainWindow):
         first_conversion = self.parent.local_smda_report is None
         if first_conversion:
             self.parent.local_smda_report = local_smda_report
-        if first_conversion and (
-            self.parent.local_smda_report is None or self.parent.remote_sample_entry is not None
+        else:
+            # a later Convert brings the report up to date with the database
+            self._keepMetadata(local_smda_report)
+        if (
+            first_conversion
+            and self.parent.local_smda_report is not None
+            and self.parent.remote_sample_entry is not None
         ):
             # the lists are needed once matches show up, so convert does not wait for them; for
             # an unknown sample the family chooser below downloads them instead
@@ -463,28 +479,33 @@ class MainWidget(QMainWindow):
     def _onExportSmdaButtonClicked(self):
         self._buildLocalSmdaReport(self._exportReport)
 
-    def _exportReport(self, updated_report):
-        # save metadata before upload to not overwrite it
-        local_family = self.parent.local_smda_report.family if self.parent.local_smda_report else ""
-        local_version = (
-            self.parent.local_smda_report.version if self.parent.local_smda_report else ""
-        )
-        local_library = (
-            self.parent.local_smda_report.is_library if self.parent.local_smda_report else False
-        )
+    def _keepMetadata(self, updated_report):
+        """Swap in a re-exported report, keeping the family, version and library flag; after a
+        failed re-export (None) the session keeps the report it has."""
+        if updated_report is None:
+            return None
+        current = self.parent.local_smda_report
+        if current is not None:
+            updated_report.family = current.family
+            updated_report.version = current.version
+            updated_report.is_library = current.is_library
         self.parent.local_smda_report = updated_report
-        self.parent.local_smda_report.family = local_family
-        self.parent.local_smda_report.version = local_version
-        self.parent.local_smda_report.is_library = local_library
-        if self.parent.local_smda_report:
+        return updated_report
+
+    def _exportReport(self, updated_report):
+        if self._keepMetadata(updated_report):
             filepath = self.cc.backend.ask_save_file(
                 self.parent.local_smda_report.filename + ".smda", "Export SMDA report to file..."
             )
             if filepath:
-                with open(filepath, "w") as fout:
-                    json.dump(
-                        self.parent.local_smda_report.toDict(), fout, indent=1, sort_keys=True
-                    )
+                try:
+                    with open(filepath, "w") as fout:
+                        json.dump(
+                            self.parent.local_smda_report.toDict(), fout, indent=1, sort_keys=True
+                        )
+                except OSError as exc:
+                    self.parent.local_widget.updateActivityInfo("Export failed: %s." % exc)
+                    return
                 self.parent.local_widget.updateActivityInfo(
                     'SMDA report exported to: "%s".' % filepath
                 )
@@ -492,26 +513,14 @@ class MainWidget(QMainWindow):
                 self.parent.local_widget.updateActivityInfo("Export aborted.")
         else:
             self.parent.local_widget.updateActivityInfo(
-                "Database is not converted to SMDA report yet, can't export."
+                "Exporting the SMDA report failed, nothing to export."
             )
 
     def _onUploadSmdaButtonClicked(self):
         self._buildLocalSmdaReport(self._uploadReport)
 
     def _uploadReport(self, updated_report):
-        # save metadata before upload to not overwrite it
-        local_family = self.parent.local_smda_report.family if self.parent.local_smda_report else ""
-        local_version = (
-            self.parent.local_smda_report.version if self.parent.local_smda_report else ""
-        )
-        local_library = (
-            self.parent.local_smda_report.is_library if self.parent.local_smda_report else False
-        )
-        self.parent.local_smda_report = updated_report
-        self.parent.local_smda_report.family = local_family
-        self.parent.local_smda_report.version = local_version
-        self.parent.local_smda_report.is_library = local_library
-        if self.parent.local_smda_report:
+        if self._keepMetadata(updated_report):
             report = self.parent.local_smda_report
             # a second click while the request runs would upload again
             self.uploadSmdaAction.setEnabled(False)
@@ -522,7 +531,7 @@ class MainWidget(QMainWindow):
             )
         else:
             self.parent.local_widget.updateActivityInfo(
-                "Database is not converted to SMDA report yet, can't upload."
+                "Exporting the SMDA report failed, nothing to upload."
             )
 
     def _afterUpload(self, _result):
