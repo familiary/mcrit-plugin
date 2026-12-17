@@ -15,9 +15,11 @@ Ninja or Ghidra applies to that plugin only.
   program. Reports are exported from Ghidra's own analysis through SMDA (4.9.0 or newer), matched
   local blocks are tinted in the listing with markers that are not saved with the program, remote
   CFGs open in Ghidra's graph view, and the settings are under Tool Options > MCRIT. It runs from
-  this repository's `ghidra_scripts` folder; see the README for setup. Converting, uploading and
-  exporting wait for auto-analysis to finish, and Clear Match Coloring in the MCRIT window's menu
-  removes the tint. Not released yet; versioned on its own from 0.1.0.
+  this repository's `ghidra_scripts` folder; see the README for setup. Its toolbar and tabs use
+  the same icons, at 24 px in the toolbar and in the theme's text colour from when the window
+  opens. Converting, uploading and exporting wait for auto-analysis to finish, and Clear Match
+  Coloring in the MCRIT window's menu removes the tint. Not released yet; versioned on its own
+  from 0.1.0.
 - IDA and Binary Ninja: a Settings button on the toolbar, a "Change..." link on the remote server
   line, and a Settings entry in the menus (IDA: Edit → Plugins → MCRIT4IDA Settings...; Binary
   Ninja: Plugins → MCRIT → Settings). In IDA they open the Plugin Settings Manager on mcrit-ida when
@@ -28,7 +30,10 @@ Ninja or Ghidra applies to that plugin only.
   changed token, username or timeout without reopening the plugin. A changed server is picked up
   the same way until the plugin holds results from the current one; after that, it says so, keeps
   the current server with its token and username, and reopening the plugin switches. An answer
-  that arrives from the previous server after a switch is dropped.
+  that arrives from the previous server after a switch is dropped, and a converted sample is
+  looked up on the new server. Server URLs that differ only by a trailing slash are the same
+  server. A server forced by `config_override.json` is not checked when the other fields are
+  saved, and if saving fails partway, the settings saved before the failure are used.
 - A failed connection check while the server is still the default `http://127.0.0.1:8000/` points
   at the Settings button (Ghidra: Edit > Tool Options > MCRIT).
 - IDA: opening a matched function's graph, or a block match's function, tints the matched basic
@@ -37,6 +42,12 @@ Ninja or Ghidra applies to that plugin only.
   removes it, and closing MCRIT does too.
 - IDA: on a dark theme the score colors in the tables are tints over the table background, as in
   Binary Ninja and Ghidra, instead of the light theme's colors.
+
+### Changed
+
+- IDA and Binary Ninja: new toolbar and tab icons from one set (Lucide, plus the YARA mark from
+  YARA-X), each tab with its own icon; credits and licences are in `icons/NOTICE.md`. The toolbar
+  icons are 24 px in both (IDA drew them at 32 px).
 
 ### Fixed
 
