@@ -18,9 +18,9 @@ Ninja or Ghidra applies to that plugin only.
   Ghidra extension ZIP, built by `scripts/ghidra/package_extension.py`, or runs from a clone; see
   the README for setup. Its toolbar and tabs use
   the same icons, at 24 px in the toolbar and in the theme's text colour from when the window
-  opens. Converting, uploading and exporting wait for auto-analysis to finish, and Clear Match
-  Coloring in the MCRIT window's menu removes the tint. Not released yet; versioned on its own
-  from 0.1.0.
+  opens. Converting, uploading and exporting wait for auto-analysis to finish, a wait the task's
+  Cancel button ends, and Clear Match Coloring in the MCRIT window's menu removes the tint. Not
+  released yet; versioned on its own from 0.1.0.
 - IDA and Binary Ninja: a Settings button on the toolbar, a "Change..." link on the remote server
   line, and a Settings entry in the menus (IDA: Edit → Plugins → MCRIT4IDA Settings...; Binary
   Ninja: Plugins → MCRIT → Settings). In IDA they open the Plugin Settings Manager on mcrit-ida when

@@ -201,14 +201,15 @@ def invoke_and_wait(func):
     return result
 
 
-def launch_background_task(title, func):
-    """Run func(monitor) as a Ghidra task with a non-modal progress dialog; returns at once."""
+def launch_background_task(title, func, can_cancel=False):
+    """Run func(monitor) as a Ghidra task with a non-modal progress dialog; returns at once. With
+    can_cancel the dialog has a Cancel button, which func reads from monitor.isCancelled()."""
     from ghidra.util.task import TaskBuilder
 
     (
         TaskBuilder.withRunnable(PyMonitoredRunnable(func))
         .setTitle(title)
-        .setCanCancel(False)
+        .setCanCancel(can_cancel)
         .setHasProgress(False)
         .launchNonModal()
     )

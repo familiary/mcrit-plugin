@@ -1,5 +1,6 @@
 """Background work, such as the export behind Convert, Upload and Export, starts once Ghidra's
-auto-analysis is done, as on Binary Ninja, and stops waiting when the program closes."""
+auto-analysis is done, as on Binary Ninja, and stops waiting when the program closes or the task is
+cancelled."""
 
 import sys
 import types
@@ -31,12 +32,17 @@ def ghidra_backend(monkeypatch):
     from mcrit_plugin.ghidra import GhidraBackend as module
 
     messages = []
-    monitor = types.SimpleNamespace(setMessage=messages.append)
+    monitor = types.SimpleNamespace(
+        setMessage=messages.append, isCancelled=lambda: False, setCancelEnabled=lambda enabled: None
+    )
     monkeypatch.setattr(module.time, "sleep", lambda _seconds: None)
-    monkeypatch.setattr(module.swing, "launch_background_task", lambda title, run: run(monitor))
+    monkeypatch.setattr(
+        module.swing, "launch_background_task", lambda title, run, can_cancel=False: run(monitor)
+    )
     backend = module.GhidraBackend.__new__(module.GhidraBackend)
     backend.program, backend.tool, backend.closed = object(), object(), False
     backend._on_ui_thread = lambda func: func()
+    backend.monitor = monitor
     yield backend, analyzing, messages
     # built on the stubs above; later tests must import their own
     for name in ("mcrit_plugin.ghidra.GhidraBackend", "mcrit_plugin.ghidra.swing"):
@@ -71,3 +77,16 @@ def test_a_program_closed_during_analysis_gets_no_export(ghidra_backend, monkeyp
 
     assert worked == []
     assert len(analyzing) == 1
+
+
+def test_cancelling_during_analysis_ends_the_wait_without_an_export(ghidra_backend):
+    backend, analyzing, _messages = ghidra_backend
+    analyzing.extend([True, True, True])
+    backend.monitor.isCancelled = lambda: True
+    worked, seen = [], []
+
+    backend.run_background("MCRIT: exporting", lambda: worked.append(1), seen.append)
+
+    assert worked == []
+    # the caller hears back, so it can take another export
+    assert seen == [None]
